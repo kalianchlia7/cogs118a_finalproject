@@ -86,3 +86,76 @@ CLASSIFIERS = {
     ),
 
 }
+
+def load_dataset(name):
+    df = pd.read_csv(CLEAN / f"{name}.csv")
+    y = df.pop("label") #pull labels out =y, and the rest=features
+    return df, y
+
+# bundle preprocessing + classifier into one object that GridSearchCV treats as a single model
+#the pipeline only learns from the training data
+#bc data can leak if it scales the whole dataset before splitting, dont use test data here
+def make_pipeline(model): 
+    return Pipeline([
+        ("impute", SimpleImputer(strategy="median")), #fill missing cells w/ a median
+        ("scale", StandardScaler()), # rescale each feature → mean 0, std 1
+        ("clf", model), # the actual classifier, named "clf"
+    ])
+
+def run_one(X, y, clf_name, train_frac, trial):
+    model, grid = CLASSIFIERS[clf_name]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, train_size=train_frac, stratify=y, random_state=trial
+    )
+
+    search = GridSearchCV(
+        make_pipeline(model),
+        param_grid = grid,
+        cv = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=trial),
+        scoring="accuracy",
+        return_train_score=True,
+        n_jobs=-1,
+    )
+
+    start = time.time()
+    search.fit(X_train, y_train)
+    seconds = time.time() - start #how long it took
+
+    train_acc = accuracy_score(y_train, search.predict(X_train))
+    test_acc = accuracy_score(y_test, search.predict(X_test)) #accuracy on test data its never seen
+
+    #to clean things up a bit
+    best_params = {
+        k.replace("clf__", ""): (v.item() if hasattr(v, "item") else v)
+        for k, v in search.best_params_.items()
+    }
+
+    result = {
+        "classifier": clf_name,
+        "train_frac": train_frac,
+        "trial": trial,
+        "train_acc": train_acc,
+        "val_acc": search.best_score_,
+        "test_acc": test_acc,
+        "best_params": best_params,
+        "seconds": round(seconds, 1),
+    }
+
+    cv_table = pd.DataFrame(search.cv_results_)
+
+    return result, cv_table
+
+#this is a temporary quick test on logistic regressino on spambase with 1 trial
+if __name__ == "__main__":
+    X, y = load_dataset("spambase")
+    print(f"spambase: {X.shape[0]} rows, {X.shape[1]} features\n")
+
+    for frac in TRAIN_FRACTIONS:
+        result, cv_table = run_one(X, y, "logreg", train_frac=frac, trial=0)
+        print(f"train {int(frac*100)}% | "
+              f"train {result['train_acc']:.3f} | "
+              f"val {result['val_acc']:.3f} | "
+              f"test {result['test_acc']:.3f} | "
+              f"best {result['best_params']} | "
+              f"{result['seconds']}s")
