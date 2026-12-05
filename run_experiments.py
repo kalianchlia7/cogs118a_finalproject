@@ -222,7 +222,7 @@ if __name__ == "__main__":
         print(f"\n=== {dataset}: {X.shape[0]} rows, {X.shape[1]} features ===")
 
 
-    for classifier_name in CLASSIFIERS:
+        for classifier_name in CLASSIFIERS:
             for frac in TRAIN_FRACTIONS:
                 for trial in range(N_TRIALS):
                     count += 1
@@ -237,8 +237,8 @@ if __name__ == "__main__":
 
                     minutes = (time.time() - overall_start) / 60
                     print(f"[{count}/{total}] {classifier_name:13} {int(frac*100)}% trial {trial} | "
-                          f"train {result['train_acc']:.3f} val {result['val_acc']:.3f} "
-                          f"test {result['test_acc']:.3f} | {result['seconds']}s | {minutes:.1f} min total")
+                        f"train {result['train_acc']:.3f} val {result['val_acc']:.3f} "
+                        f"test {result['test_acc']:.3f} | {result['seconds']}s | {minutes:.1f} min total")
 
     print(f"\nfinished. results saved to {RESULTS_FILE}")        
 
