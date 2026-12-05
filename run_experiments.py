@@ -8,6 +8,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import json #to save hyperparameters in a redable format
+import sys #for reading dataset names typed in terminal
+
 from sklearn.model_selection import train_test_split, GridSearchCV, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
@@ -146,16 +149,96 @@ def run_one(X, y, clf_name, train_frac, trial):
 
     return result, cv_table
 
+# ---------------------------------------------------------------
+# Quick test of run_one (kept for reference, replaced by the full loop below)
+# Logistic regression on Spambase (4,210 rows after removing duplicates), trial 0:
+#   train 20% → train 0.923 | val 0.898 | test 0.917 | best C = 0.1
+#   train 50% → train 0.927 | val 0.917 | test 0.927 | best C = 1.0
+#   train 80% → train 0.930 | val 0.925 | test 0.922 | best C = 10.0
+# → function works: ~92% test accuracy, train ≥ val, best C grows with more data
+# ---------------------------------------------------------------
 #this is a temporary quick test on logistic regressino on spambase with 1 trial
-if __name__ == "__main__":
-    X, y = load_dataset("spambase")
-    print(f"spambase: {X.shape[0]} rows, {X.shape[1]} features\n")
+#if __name__ == "__main__":
+#    X, y = load_dataset("spambase")
+#    print(f"spambase: {X.shape[0]} rows, {X.shape[1]} features\n")
+#
+#    for frac in TRAIN_FRACTIONS:
+#        result, cv_table = run_one(X, y, "logreg", train_frac=frac, trial=0)
+#        print(f"train {int(frac*100)}% | "
+#              f"train {result['train_acc']:.3f} | "
+#              f"val {result['val_acc']:.3f} | "
+#              f"test {result['test_acc']:.3f} | "
+#              f"best {result['best_params']} | "
+#              f"{result['seconds']}s")
 
-    for frac in TRAIN_FRACTIONS:
-        result, cv_table = run_one(X, y, "logreg", train_frac=frac, trial=0)
-        print(f"train {int(frac*100)}% | "
-              f"train {result['train_acc']:.3f} | "
-              f"val {result['val_acc']:.3f} | "
-              f"test {result['test_acc']:.3f} | "
-              f"best {result['best_params']} | "
-              f"{result['seconds']}s")
+
+#output setting
+DATASETS = ["phishing", "spambase", "communities", "nslkdd"]  # names must match the CSV filenames in data/clean/
+
+RESULTS_FILE = RESULTS / "results.csv" # the main results table --> results/results.csv
+
+CV_DIR = RESULTS / "cv_tables"
+CV_DIR.mkdir(exist_ok=True)
+
+#some more helpers for saving and resuming
+def already_finished():
+    # checks which runs are already finished (dont want a restart redoin them)
+
+    if not RESULTS_FILE.exists():
+        return set()
+        # set is quick for checking
+
+    done = pd.read_csv(RESULTS_FILE)
+    return set(zip(done["dataset"], done["classifier"], done["train_frac"], done["trial"]))
+        # each tuple is basically one finished runs ID
+
+def save_result(result, cv_table):
+
+    row = pd.DataFrame([result])
+    row["best_params"] = json.dumps(result["best_params"])
+    row.to_csv(RESULTS_FILE, mode="a", header=not RESULTS_FILE.exists(), index=False)
+
+    pct = int(result["train_frac"] * 100)
+    cv_name = f"{result['dataset']}_{result['classifier']}_{pct}_trial{result['trial']}.csv"
+        # ex. spambase_svm_80_trial2.csv : name says exactly which run it was
+    cv_table.to_csv(CV_DIR / cv_name, index=False)
+
+#full experiment loop (similar to the testing but actually for all classifers)
+
+if __name__ == "__main__":
+    datasets_to_run = sys.argv[1:] or DATASETS
+        # sys.argv : list of words typed in the terminal command
+        # "or DATASETS": nothing typed after filename =empty list , use all 4
+
+    done = already_finished()
+
+    total = len(datasets_to_run) * len(CLASSIFIERS) * len(TRAIN_FRACTIONS) * N_TRIALS
+        # all 4 datasets = 4 × 6 × 3 × 3 = 216
+    count = 0
+    overall_start = time.time()
+
+    for dataset in datasets_to_run:
+        X, y = load_dataset(dataset) #loading once/dataset instead of once/run is better
+        print(f"\n=== {dataset}: {X.shape[0]} rows, {X.shape[1]} features ===")
+
+
+    for classifier_name in CLASSIFIERS:
+            for frac in TRAIN_FRACTIONS:
+                for trial in range(N_TRIALS):
+                    count += 1
+
+                    if (dataset, classifier_name, frac, trial) in done:
+                        print(f"[{count}/{total}] skip (already finished): {classifier_name} {int(frac*100)}% trial {trial}")
+                        continue
+
+                    result, cv_table = run_one(X, y, classifier_name, frac, trial)
+                    result = {"dataset": dataset, **result}
+                    save_result(result, cv_table)
+
+                    minutes = (time.time() - overall_start) / 60
+                    print(f"[{count}/{total}] {classifier_name:13} {int(frac*100)}% trial {trial} | "
+                          f"train {result['train_acc']:.3f} val {result['val_acc']:.3f} "
+                          f"test {result['test_acc']:.3f} | {result['seconds']}s | {minutes:.1f} min total")
+
+    print(f"\nfinished. results saved to {RESULTS_FILE}")        
+
