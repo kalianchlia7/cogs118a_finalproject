@@ -38,7 +38,7 @@ class TrustWeightedForest(BaseEstimator, ClassifierMixin):
         m = min(self.features_per_tree, int((weights > 0).sum()))
 
         rng = np.random.default_rng(self.random_state) #random number generator=rng
-        self.classes = np.unique(y)
+        self.classes_ = np.unique(y)
         self.trees_ = []
         self.tree_features_ = []
         #the _ underscore is the sklearn convention for 'learned during fit'
@@ -60,7 +60,7 @@ class TrustWeightedForest(BaseEstimator, ClassifierMixin):
         return self
 
 
-    def predict_prob(self, X):
+    def predict_proba(self, X):
         #each tree votes , ave. votes into prob/class
         X=np.asarray(X)
         votes = np.zeros((X.shape[0], len(self.classes_)))  
